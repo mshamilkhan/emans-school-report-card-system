@@ -1,0 +1,49 @@
+# Builds the React app and uploads it to Hostinger every time you push to the main branch.
+# Needs 4 secrets in GitHub → Settings → Secrets and variables → Actions:
+#   APP_API_URL   the Google Apps Script Web app URL (ends with /exec)
+#   FTP_SERVER    e.g. ftp.mskeditors.com  (Hostinger → Files → FTP Accounts)
+#   FTP_USERNAME  the FTP username
+#   FTP_PASSWORD  the FTP password
+name: Deploy to Hostinger
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # also adds a "Run workflow" button in the Actions tab
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Write config.js with the Google Sheet link
+        env:
+          APP_API_URL: ${{ secrets.APP_API_URL }}
+        run: |
+          if [ -z "$APP_API_URL" ]; then echo "::error::Add the APP_API_URL secret first"; exit 1; fi
+          printf "window.APP_CONFIG = { apiUrl: '%s' };\n" "$APP_API_URL" > dist/config.js
+
+      - name: Upload to Hostinger
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          local-dir: ./dist/
+          server-dir: ./
